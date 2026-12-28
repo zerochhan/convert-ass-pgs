@@ -16,6 +16,21 @@ if __name__ == "__main__":
         if sys.stderr is None:
             sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace")
 
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+        except Exception:
+            pass
+        for _stream in (sys.stdout, sys.stderr):
+            if _stream is not None and hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
+
     if len(sys.argv) >= 2 and sys.argv[1] == "--_super-cli":
         if not getattr(sys, "frozen", False):
             _super_dir = Path(__file__).resolve().parent.parent / "ass2bdnxml" / "SUPer"

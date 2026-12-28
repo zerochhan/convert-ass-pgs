@@ -39,10 +39,30 @@ from typing import Callable, Optional
 
 __version__ = "2.0.0"
 
+
+def _configure_utf8_stdio() -> None:
+    """Ensure UTF-8 console codepage and stdio streams on Windows to avoid cp1252 crashes."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+        except Exception:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 if __name__ == "__main__":
     import multiprocessing as _mp
 
     _mp.freeze_support()
+    _configure_utf8_stdio()
     if len(sys.argv) >= 2 and sys.argv[1] == "--_super-cli":
         if not getattr(sys, "frozen", False):
             _super_dir = Path(__file__).resolve().parent / "ass2bdnxml" / "SUPer"
@@ -402,10 +422,28 @@ class _NullIO:
 
 
 def _create_console():
+    _configure_utf8_stdio()
     if sys.stdout is None or sys.stderr is None:
-        return Console(file=_NullIO())
+        try:
+            return Console(file=_NullIO(), safe_box=True, legacy_windows=False)
+        except TypeError:
+            return Console(file=_NullIO())
+    kwargs: dict = {"safe_box": True}
+    if sys.platform == "win32":
+        is_tty = False
+        try:
+            is_tty = bool(sys.stdout.isatty())
+        except Exception:
+            is_tty = False
+        if not is_tty:
+            kwargs["legacy_windows"] = False
     try:
-        return Console()
+        return Console(**kwargs)
+    except TypeError:
+        try:
+            return Console()
+        except Exception:
+            return Console(file=_NullIO())
     except Exception:
         return Console(file=_NullIO())
 
@@ -2321,7 +2359,10 @@ def main() -> int:
                 transient=False,
             ) as live:
                 def refresh():
-                    live.update(build_progress_panel(jobs))
+                    try:
+                        live.update(build_progress_panel(jobs))
+                    except (UnicodeEncodeError, OSError):
+                        pass
 
                 for job in jobs:
                     try:

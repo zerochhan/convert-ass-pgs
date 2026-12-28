@@ -117,17 +117,46 @@ def _capture(cmd: list[str], env: Optional[dict[str, str]] = None) -> str:
     return res.stdout
 
 
+def _find_ucrt64_root() -> Optional[Path]:
+    """Locate MSYS2 UCRT64 root dynamically across local and GitHub Actions Windows."""
+    msys2_loc = os.environ.get("MSYS2_LOCATION", "").strip()
+    if msys2_loc:
+        cand = Path(msys2_loc) / "ucrt64"
+        if cand.is_dir():
+            return cand
+
+    mingw_prefix = os.environ.get("MINGW_PREFIX", "").strip()
+    if mingw_prefix:
+        cand = Path(mingw_prefix)
+        if cand.is_dir():
+            return cand
+
+    for tool in ("gcc", "objdump"):
+        found = shutil.which(tool)
+        if found:
+            exe_p = Path(found).resolve()
+            if exe_p.parent.name.lower() == "bin" and exe_p.parent.parent.name.lower() == "ucrt64":
+                if exe_p.parent.parent.is_dir():
+                    return exe_p.parent.parent
+
+    fallback = Path(r"C:\msys64\ucrt64")
+    if fallback.is_dir():
+        return fallback
+    return None
+
+
 def _build_env() -> dict[str, str]:
     env = os.environ.copy()
     if sys.platform == "win32":
-        ucrt_root = Path(r"C:\msys64\ucrt64")
-        ucrt_bin = ucrt_root / "bin"
-        ucrt_pc = ucrt_root / "lib" / "pkgconfig"
-        if ucrt_bin.is_dir():
-            env["PATH"] = f"{ucrt_bin}{os.pathsep}{env.get('PATH', '')}"
-        if ucrt_pc.is_dir():
-            existing_pc = env.get("PKG_CONFIG_PATH", "")
-            env["PKG_CONFIG_PATH"] = f"{ucrt_pc}{os.pathsep}{existing_pc}" if existing_pc else str(ucrt_pc)
+        ucrt_root = _find_ucrt64_root()
+        if ucrt_root is not None:
+            ucrt_bin = ucrt_root / "bin"
+            ucrt_pc = ucrt_root / "lib" / "pkgconfig"
+            if ucrt_bin.is_dir():
+                env["PATH"] = f"{ucrt_bin}{os.pathsep}{env.get('PATH', '')}"
+            if ucrt_pc.is_dir():
+                existing_pc = env.get("PKG_CONFIG_PATH", "")
+                env["PKG_CONFIG_PATH"] = f"{ucrt_pc}{os.pathsep}{existing_pc}" if existing_pc else str(ucrt_pc)
         env.setdefault("CC", "gcc")
     elif sys.platform == "darwin":
         extra = [p for p in ("/opt/homebrew/bin", "/usr/local/bin") if Path(p).is_dir()]
@@ -138,11 +167,35 @@ def _build_env() -> dict[str, str]:
 
 def _build_ass2bdnxml(build_dir: Path, env: dict[str, str]) -> Path:
     src_dir = REPO_ROOT / "ass2bdnxml"
-    setup_cmd = ["meson", "setup", str(build_dir), str(src_dir)]
+    env_path = env.get("PATH", "")
+    meson_bin = shutil.which("meson", path=env_path)
+    ninja_bin = shutil.which("ninja", path=env_path) or "ninja"
+
+    meson_prefix: list[str]
+    if sys.platform == "win32":
+        ucrt_root = _find_ucrt64_root()
+        if meson_bin is None and ucrt_root is not None:
+            msys_meson = ucrt_root / "bin" / "meson"
+            if msys_meson.is_file():
+                meson_bin = str(msys_meson)
+        if meson_bin is None:
+            meson_prefix = ["meson"]
+        elif Path(meson_bin).suffix.lower() not in (".exe", ".cmd", ".bat"):
+            msys_py = (ucrt_root / "bin" / "python.exe") if ucrt_root is not None else None
+            if msys_py is not None and msys_py.is_file():
+                meson_prefix = [str(msys_py), meson_bin]
+            else:
+                meson_prefix = [sys.executable, meson_bin]
+        else:
+            meson_prefix = [meson_bin]
+    else:
+        meson_prefix = [meson_bin or "meson"]
+
+    setup_cmd = [*meson_prefix, "setup", str(build_dir), str(src_dir)]
     if sys.platform.startswith("linux"):
         setup_cmd.append("-Dc_link_args=-Wl,-rpath,$ORIGIN")
     _run(setup_cmd, env=env)
-    _run(["ninja", "-C", str(build_dir)], env=env)
+    _run([ninja_bin, "-C", str(build_dir)], env=env)
     exe_name = "ass2bdnxml.exe" if sys.platform == "win32" else "ass2bdnxml"
     built = build_dir / exe_name
     if not built.is_file():
@@ -161,6 +214,12 @@ def _is_windows_system_dll(dll_name: str) -> bool:
 
 def _windows_pe_imports(pe_path: Path, env: dict[str, str]) -> list[str]:
     objdump = shutil.which("objdump", path=env.get("PATH", ""))
+    if not objdump and sys.platform == "win32":
+        ucrt_root = _find_ucrt64_root()
+        if ucrt_root is not None:
+            cand = ucrt_root / "bin" / "objdump.exe"
+            if cand.is_file():
+                objdump = str(cand)
     if objdump:
         out = _capture([objdump, "-p", str(pe_path)], env=env)
         return re.findall(r"DLL Name:\s*([^\s]+)", out, flags=re.IGNORECASE)
@@ -240,9 +299,11 @@ def _stage_windows(built_exe: Path, staging_bin: Path, env: dict[str, str]) -> N
     shutil.copy2(built_exe, staged_exe)
 
     search_dirs: list[Path] = []
-    ucrt_bin = Path(r"C:\msys64\ucrt64\bin")
-    if ucrt_bin.is_dir():
-        search_dirs.append(ucrt_bin)
+    ucrt_root = _find_ucrt64_root()
+    if ucrt_root is not None:
+        ucrt_bin = ucrt_root / "bin"
+        if ucrt_bin.is_dir():
+            search_dirs.append(ucrt_bin)
     win_root = Path(os.environ.get("SystemRoot", r"C:\Windows")).resolve()
     for raw_p in env.get("PATH", "").split(os.pathsep):
         if not raw_p:

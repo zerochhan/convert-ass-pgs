@@ -28,6 +28,7 @@ jobs:
           python-version: "3.12"
 
       - name: Set up MSYS2 UCRT64 toolchain (Windows)
+        id: msys2
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
         with:
@@ -63,6 +64,10 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install -c requirements-lock.txt -r requirements.txt pytest pyinstaller
 
+      - name: Install native Windows Meson & Ninja wrappers
+        if: runner.os == 'Windows'
+        run: python -m pip install meson ninja
+
       - name: Run source tests, GUI smoke check, and ICM link check
         env:
           QT_QPA_PLATFORM: offscreen
@@ -74,10 +79,12 @@ jobs:
       - name: Build standalone CLI and GUI bundles (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          PKG_CONFIG_PATH: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\lib\pkgconfig
+          CC: gcc
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
-          $env:CC = "gcc"
-          $env:PKG_CONFIG_PATH = "C:\msys64\ucrt64\lib\pkgconfig"
+          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
           python packaging/build_release.py --target cli --output-dir dist
           python packaging/build_release.py --target gui --output-dir dist
 

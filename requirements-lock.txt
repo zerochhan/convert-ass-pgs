@@ -1,0 +1,41 @@
+# ==============================================================================
+# ASS2PGS Pinned PyPI Constraints (Python 3.12 - 3.14)
+# ==============================================================================
+# Used automatically via `-c requirements-lock.txt` in requirements.txt and
+# install.py so fresh environments resolve deterministic, prebuilt-wheel
+# compatible versions across Windows, Linux, and macOS.
+#
+# Note: Non-PyPI git/local packages (SUPer, ScenariStream, piliq) live in
+# requirements.txt / ass2bdnxml/SUPer/requirements.txt, not in this constraint file.
+# Note: opencv-python==5.1.0.95 targets macOS 15+ arm64/x86_64; if targeting
+# macOS 13/14, override with opencv-python==4.13.0.92.
+# ==============================================================================
+
+# --- Desktop GUI (Qt 6) ---
+PySide6==6.12.1
+PySide6_Addons==6.12.1
+PySide6_Essentials==6.12.1
+shiboken6==6.12.1
+
+# --- Terminal CLI ---
+rich==15.0.0
+markdown-it-py==4.3.0
+mdurl==0.1.2
+Pygments==2.21.0
+
+# --- SUPer Encoder & Image/Math Stack ---
+brulegfx==0.0.7
+numpy==2.5.5
+opencv-python==5.1.0.95
+pillow==13.0.0
+psutil==7.2.2
+pyopencl==2026.1.5
+pytools==2026.1.1
+siphash24==1.9
+SSIM-PIL==1.0.14
+timecode==1.5.1
+tqdm==4.70.1
+Cython==3.3.2
+platformdirs==4.14.9
+typing_extensions==4.16.0
+packaging==26.4

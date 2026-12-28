@@ -1,0 +1,3 @@
+[submodule "ass2bdnxml"]
+	path = ass2bdnxml
+	url = https://github.com/zerochhan/ass2bdnxml.git

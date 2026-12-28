@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ass2pgs"
+version = "2.0.0"
+description = "Cross-platform ASS to HDMV PGS (.sup) subtitle converter with SlateFrame UI (PySide6/PyQt6) and CLI."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "PySide6>=6.6.0,<6.13",
+    "rich>=13.0.0,<16",
+    "Pillow>=10.0.0,<14",
+    "numpy>=2.0.1,<3",
+    "opencv-python>=4.8.0,<6",
+    "pyopencl>=2024.1,<2027",
+    "SSIM-PIL>=1.0.12,<2",
+    "timecode>=1.4.0,<2",
+    "siphash24>=1.7,<2",
+    "psutil>=5.9.0,<8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0,<10",
+    "pyinstaller>=6.10.0,<7",
+]
+
+[project.scripts]
+ass2pgs-gui = "ass2pgs_app.ui.main_window:run_app"
+ass2sup = "ass2pgs:main"
+ass2pgs = "ass2pgs:main"
+
+[project.entry-points."video_suite.plugins"]
+ass2pgs = "ass2pgs_app.plugin:Ass2PgsToolPlugin"
+
+[tool.setuptools]
+py-modules = ["ass2pgs"]
+
+[tool.setuptools.packages.find]
+include = ["ass2pgs_app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

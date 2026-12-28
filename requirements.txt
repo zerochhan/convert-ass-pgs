@@ -1,0 +1,26 @@
+# ==============================================================================
+# ASS2PGS Python Dependencies
+# ==============================================================================
+# Requires Python 3.12 - 3.14 (>=3.12,<3.15) and `git` on PATH.
+#
+# Quickest first-time install or repair (Windows, Linux, macOS):
+#   python install.py
+#   python install.py --repair
+#
+# Manual install inside your virtual environment:
+#   python -m pip install --upgrade pip setuptools wheel
+#   python -m pip install -r requirements.txt
+# ==============================================================================
+
+-c requirements-lock.txt
+
+# --- Desktop GUI (SlateFrame UI — Cross-Platform Qt 6) ---
+# PySide6 ships official prebuilt wheels for Windows, Linux, and macOS.
+# (PyQt6 is also supported automatically as a fallback if PySide6 is absent.)
+PySide6>=6.6.0,<6.13
+
+# --- Terminal CLI (ass2pgs.py) ---
+rich>=13.0.0,<16
+
+# --- HDMV PGS Encoder (bundled SUPer; non-editable so moving the repo stays safe) ---
+./ass2bdnxml/SUPer

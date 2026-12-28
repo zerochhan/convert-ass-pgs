@@ -1,0 +1,360 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v2.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up MSYS2 UCRT64 toolchain (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: minimal
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libass
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libimagequant
+            mingw-w64-ucrt-x86_64-binutils
+
+      - name: Install native toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libass-dev libpng-dev libimagequant-dev \
+            meson ninja-build pkg-config build-essential patchelf \
+            libgl1 libegl1 libxkbcommon0 libxcb-cursor0 libdbus-1-3
+
+      - name: Install native toolchain (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install libass libpng libimagequant meson ninja pkg-config
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -c requirements-lock.txt -r requirements.txt pytest pyinstaller
+
+      - name: Run source tests, GUI smoke check, and ICM link check
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pytest -v
+          python -m ass2pgs_app --check
+          python _tools/check_links.py
+
+      - name: Build standalone CLI and GUI bundles (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+          $env:CC = "gcc"
+          $env:PKG_CONFIG_PATH = "C:\msys64\ucrt64\lib\pkgconfig"
+          python packaging/build_release.py --target cli --output-dir dist
+          python packaging/build_release.py --target gui --output-dir dist
+
+      - name: Build standalone CLI and GUI bundles (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          python packaging/build_release.py --target cli --output-dir dist
+          python packaging/build_release.py --target gui --output-dir dist
+
+      - name: Smoke test extracted bundles with scrubbed PATH (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_CLI="${{ runner.temp }}/smoke_cli"
+          SMOKE_GUI="${{ runner.temp }}/smoke_gui"
+          SMOKE_WORK="${{ runner.temp }}/smoke_work"
+          rm -rf "$SMOKE_CLI" "$SMOKE_GUI" "$SMOKE_WORK"
+          mkdir -p "$SMOKE_CLI" "$SMOKE_GUI" "$SMOKE_WORK/out"
+
+          tar -xzf dist/ass2pgs-cli-*.tar.gz -C "$SMOKE_CLI"
+          tar -xzf dist/ass2pgs-gui-*.tar.gz -C "$SMOKE_GUI"
+
+          cat > "$SMOKE_WORK/sample.ass" << 'EOF'
+          [Script Info]
+          ScriptType: v4.00+
+          PlayResX: 1280
+          PlayResY: 720
+
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,DejaVu Sans,48,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,20,20,20,1
+
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          Dialogue: 0,0:00:00.50,0:00:02.50,Default,,0,0,0,,Hello ASS2PGS Smoke Test
+          EOF
+
+          export PATH="/usr/bin:/bin"
+          export QT_QPA_PLATFORM="offscreen"
+
+          CLI_BIN="$SMOKE_CLI/ass2pgs/ass2pgs"
+          CLI_A2B="$(find "$SMOKE_CLI" -type f -name ass2bdnxml | head -n1)"
+          test -n "$CLI_A2B"
+          "$CLI_A2B" --version
+          "$CLI_BIN" --help
+          "$CLI_BIN" --version
+          "$CLI_BIN" --_super-cli --version
+          "$CLI_BIN" -y -o "$SMOKE_WORK/out" "$SMOKE_WORK/sample.ass"
+          test -s "$SMOKE_WORK/out/sample.sup"
+
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            GUI_BIN="$SMOKE_GUI/ASS2PGS.app/Contents/MacOS/ASS2PGS"
+          else
+            GUI_BIN="$SMOKE_GUI/ass2pgs-gui/ass2pgs-gui"
+          fi
+          GUI_A2B="$(find "$SMOKE_GUI" -type f -name ass2bdnxml | head -n1)"
+          test -n "$GUI_A2B"
+          "$GUI_A2B" --version
+          "$GUI_BIN" --_super-cli --version
+          "$GUI_BIN" --check
+          "$GUI_BIN" --check-runtime
+
+      - name: Smoke test extracted bundles with scrubbed PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $SmokeCli = "${{ runner.temp }}\smoke_cli"
+          $SmokeGui = "${{ runner.temp }}\smoke_gui"
+          $SmokeWork = "${{ runner.temp }}\smoke_work"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $SmokeCli, $SmokeGui, $SmokeWork
+          New-Item -ItemType Directory -Force -Path $SmokeCli, $SmokeGui, "$SmokeWork\out" | Out-Null
+
+          $cliZip = (Get-ChildItem dist\ass2pgs-cli-windows-*.zip | Select-Object -First 1).FullName
+          $guiZip = (Get-ChildItem dist\ass2pgs-gui-windows-*.zip | Select-Object -First 1).FullName
+          Expand-Archive -Path $cliZip -DestinationPath $SmokeCli -Force
+          Expand-Archive -Path $guiZip -DestinationPath $SmokeGui -Force
+
+          @'
+          [Script Info]
+          ScriptType: v4.00+
+          PlayResX: 1280
+          PlayResY: 720
+
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,Arial,48,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,1,2,20,20,20,1
+
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          Dialogue: 0,0:00:00.50,0:00:02.50,Default,,0,0,0,,Hello ASS2PGS Smoke Test
+          '@ | Set-Content -Path "$SmokeWork\sample.ass" -Encoding UTF8
+
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:QT_QPA_PLATFORM = "offscreen"
+
+          $CliBin = "$SmokeCli\ass2pgs\ass2pgs.exe"
+          $CliA2b = (Get-ChildItem -Path $SmokeCli -Recurse -Filter ass2bdnxml.exe | Select-Object -First 1).FullName
+          if (-not $CliA2b) { throw "CLI ass2bdnxml.exe missing" }
+
+          & $CliA2b --version; if ($LASTEXITCODE -ne 0) { throw "CLI ass2bdnxml --version failed" }
+          & $CliBin --help; if ($LASTEXITCODE -ne 0) { throw "CLI --help failed" }
+          & $CliBin --version; if ($LASTEXITCODE -ne 0) { throw "CLI --version failed" }
+          & $CliBin --_super-cli --version; if ($LASTEXITCODE -ne 0) { throw "CLI --_super-cli --version failed" }
+          & $CliBin -y -o "$SmokeWork\out" "$SmokeWork\sample.ass"; if ($LASTEXITCODE -ne 0) { throw "CLI conversion failed" }
+          if (-not (Test-Path "$SmokeWork\out\sample.sup") -or (Get-Item "$SmokeWork\out\sample.sup").Length -le 0) {
+            throw "CLI conversion produced missing/empty sample.sup"
+          }
+
+          $GuiBin = "$SmokeGui\ass2pgs-gui\ass2pgs-gui.exe"
+          $GuiA2b = (Get-ChildItem -Path $SmokeGui -Recurse -Filter ass2bdnxml.exe | Select-Object -First 1).FullName
+          if (-not $GuiA2b) { throw "GUI ass2bdnxml.exe missing" }
+
+          & $GuiA2b --version; if ($LASTEXITCODE -ne 0) { throw "GUI ass2bdnxml --version failed" }
+
+          function Invoke-WindowedExe([string]$ExePath, [string[]]$ArgList, [string]$Tag) {
+            $outLog = "$SmokeWork\${Tag}_out.txt"
+            $errLog = "$SmokeWork\${Tag}_err.txt"
+            $proc = Start-Process -FilePath $ExePath -ArgumentList $ArgList -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+            if (Test-Path $outLog) { Get-Content $outLog }
+            if (Test-Path $errLog) { Get-Content $errLog }
+            if ($proc.ExitCode -ne 0) {
+              throw "$ExePath $($ArgList -join ' ') exited with code $($proc.ExitCode)"
+            }
+          }
+
+          Invoke-WindowedExe $GuiBin @("--_super-cli", "--version") "gui_super"
+          Invoke-WindowedExe $GuiBin @("--check") "gui_check"
+          Invoke-WindowedExe $GuiBin @("--check-runtime") "gui_runtime"
+
+      - name: Verify zero .NET dependency across Windows PE binaries
+        if: runner.os == 'Windows'
+        run: |
+          python - << 'PY'
+          import os
+          import struct
+          from pathlib import Path
+
+          FORBIDDEN = {"mscoree.dll", "hostfxr.dll", "clr.dll", "coreclr.dll"}
+          roots = [
+              Path(os.environ["RUNNER_TEMP"]) / "smoke_cli",
+              Path(os.environ["RUNNER_TEMP"]) / "smoke_gui",
+          ]
+
+          def scan_pe(path: Path) -> list[str]:
+              issues: list[str] = []
+              if path.name.lower() in FORBIDDEN:
+                  issues.append(f"forbidden .NET file present: {path}")
+              data = path.read_bytes()
+              if data[:2] != b"MZ":
+                  return issues
+              pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+              if data[pe_off:pe_off + 4] != b"PE\x00\x00":
+                  return issues
+              coff_off = pe_off + 4
+              num_sections = struct.unpack_from("<H", data, coff_off + 2)[0]
+              opt_size = struct.unpack_from("<H", data, coff_off + 16)[0]
+              opt_off = coff_off + 20
+              magic = struct.unpack_from("<H", data, opt_off)[0]
+              dd_off = opt_off + (112 if magic == 0x20B else 96)
+
+              def dd_entry(idx: int) -> tuple[int, int]:
+                  return struct.unpack_from("<II", data, dd_off + idx * 8)
+
+              clr_rva, clr_size = dd_entry(14)
+              if clr_rva != 0 and clr_size != 0:
+                  issues.append(f"CLR metadata header present in {path}")
+
+              sections: list[tuple[int, int, int]] = []
+              sec_off = opt_off + opt_size
+              for i in range(num_sections):
+                  s_off = sec_off + i * 40
+                  vsize, vaddr, rsize, rptr = struct.unpack_from("<IIII", data, s_off + 8)
+                  sections.append((vaddr, max(vsize, rsize), rptr))
+
+              def rva_to_off(rva: int):
+                  for vaddr, span, rptr in sections:
+                      if vaddr <= rva < vaddr + span:
+                          off = rptr + (rva - vaddr)
+                          if off < len(data):
+                              return off
+                  return None
+
+              imp_rva, imp_size = dd_entry(1)
+              if imp_rva and imp_size:
+                  off = rva_to_off(imp_rva)
+                  if off is not None:
+                      idx = 0
+                      while off + idx * 20 + 20 <= len(data):
+                          oft, _ts, _fwd, name_rva, ft = struct.unpack_from("<IIIII", data, off + idx * 20)
+                          if oft == 0 and name_rva == 0 and ft == 0:
+                              break
+                          n_off = rva_to_off(name_rva)
+                          if n_off is not None:
+                              end = data.find(b"\x00", n_off)
+                              if end != -1:
+                                  dll = data[n_off:end].decode("ascii", errors="ignore").lower()
+                                  if dll in FORBIDDEN:
+                                      issues.append(f"{path} imports {dll}")
+                          idx += 1
+
+              dimp_rva, dimp_size = dd_entry(13)
+              if dimp_rva and dimp_size:
+                  off = rva_to_off(dimp_rva)
+                  if off is not None:
+                      idx = 0
+                      while off + idx * 32 + 32 <= len(data):
+                          attrs, name_rva, _hmod, _iat, _int, _biat, _uiat, _ts = struct.unpack_from("<IIIIIIII", data, off + idx * 32)
+                          if attrs == 0 and name_rva == 0:
+                              break
+                          n_off = rva_to_off(name_rva)
+                          if n_off is not None:
+                              end = data.find(b"\x00", n_off)
+                              if end != -1:
+                                  dll = data[n_off:end].decode("ascii", errors="ignore").lower()
+                                  if dll in FORBIDDEN:
+                                      issues.append(f"{path} delay-imports {dll}")
+                          idx += 1
+              return issues
+
+          total = 0
+          all_issues: list[str] = []
+          for root in roots:
+              for p in root.rglob("*"):
+                  if p.is_file() and p.suffix.lower() in {".exe", ".dll", ".pyd"}:
+                      total += 1
+                      all_issues.extend(scan_pe(p))
+
+          print(f"Scanned {total} Windows PE files across CLI and GUI bundles.")
+          assert total > 0, "No PE files found to scan"
+          if all_issues:
+              raise SystemExit("\n".join(all_issues))
+          print("Zero .NET runtime dependencies verified.")
+          PY
+
+      - name: Upload release archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify all 6 CLI and GUI archives exist
+        run: |
+          ls -lh artifacts/
+          test -f artifacts/ass2pgs-cli-windows-x64.zip
+          test -f artifacts/ass2pgs-gui-windows-x64.zip
+          test -f artifacts/ass2pgs-cli-linux-x64.tar.gz
+          test -f artifacts/ass2pgs-gui-linux-x64.tar.gz
+          ls artifacts/ass2pgs-cli-macos-*.tar.gz
+          ls artifacts/ass2pgs-gui-macos-*.tar.gz
+
+      - name: Publish Release via softprops/action-gh-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: artifacts/*
+          generate_release_notes: true

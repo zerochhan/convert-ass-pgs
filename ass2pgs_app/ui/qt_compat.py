@@ -1,0 +1,211 @@
+"""Qt 6 compatibility layer (`PySide6` primary, `PyQt6` automatic fallback)."""
+
+from __future__ import annotations
+
+import os
+
+try:
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6.QtCore import (
+        QEvent,
+        QObject,
+        QSize,
+        Qt,
+        QThread,
+        QTimer,
+        QUrl,
+        Signal,
+        Slot,
+    )
+    from PySide6.QtGui import (
+        QAction,
+        QColor,
+        QDesktopServices,
+        QDragEnterEvent,
+        QDragMoveEvent,
+        QDropEvent,
+        QFont,
+        QGuiApplication,
+        QIcon,
+        QPainter,
+        QPalette,
+        QPixmap,
+    )
+    from PySide6.QtWidgets import (
+        QAbstractItemView,
+        QApplication,
+        QButtonGroup,
+        QCheckBox,
+        QComboBox,
+        QDialog,
+        QDialogButtonBox,
+        QFileDialog,
+        QFormLayout,
+        QFrame,
+        QGridLayout,
+        QGroupBox,
+        QHBoxLayout,
+        QHeaderView,
+        QLabel,
+        QLineEdit,
+        QMainWindow,
+        QMenu,
+        QMessageBox,
+        QPlainTextEdit,
+        QProgressBar,
+        QPushButton,
+        QScrollArea,
+        QSizePolicy,
+        QSpinBox,
+        QSplitter,
+        QStackedWidget,
+        QStyle,
+        QStyledItemDelegate,
+        QTableWidget,
+        QTableWidgetItem,
+        QToolButton,
+        QVBoxLayout,
+        QWidget,
+    )
+
+    QT_BINDING = "PySide6"
+except ImportError:
+    from PyQt6 import QtCore, QtGui, QtWidgets  # type: ignore[no-redef]
+    from PyQt6.QtCore import (  # type: ignore[no-redef]
+        QEvent,
+        QObject,
+        QSize,
+        Qt,
+        QThread,
+        QTimer,
+        QUrl,
+        pyqtSignal as Signal,
+        pyqtSlot as Slot,
+    )
+    from PyQt6.QtGui import (  # type: ignore[no-redef]
+        QAction,
+        QColor,
+        QDesktopServices,
+        QDragEnterEvent,
+        QDragMoveEvent,
+        QDropEvent,
+        QFont,
+        QGuiApplication,
+        QIcon,
+        QPainter,
+        QPalette,
+        QPixmap,
+    )
+    from PyQt6.QtWidgets import (  # type: ignore[no-redef]
+        QAbstractItemView,
+        QApplication,
+        QButtonGroup,
+        QCheckBox,
+        QComboBox,
+        QDialog,
+        QDialogButtonBox,
+        QFileDialog,
+        QFormLayout,
+        QFrame,
+        QGridLayout,
+        QGroupBox,
+        QHBoxLayout,
+        QHeaderView,
+        QLabel,
+        QLineEdit,
+        QMainWindow,
+        QMenu,
+        QMessageBox,
+        QPlainTextEdit,
+        QProgressBar,
+        QPushButton,
+        QScrollArea,
+        QSizePolicy,
+        QSpinBox,
+        QSplitter,
+        QStackedWidget,
+        QStyle,
+        QStyledItemDelegate,
+        QTableWidget,
+        QTableWidgetItem,
+        QToolButton,
+        QVBoxLayout,
+        QWidget,
+    )
+
+    QT_BINDING = "PyQt6"
+
+
+def configure_hidpi_environment() -> None:
+    """Enable crisp fractional HiDPI scaling before QApplication instantiation."""
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    try:
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
+    except Exception:
+        pass
+
+
+__all__ = [
+    "QT_BINDING",
+    "configure_hidpi_environment",
+    "QtCore",
+    "QtGui",
+    "QtWidgets",
+    "QEvent",
+    "QObject",
+    "QSize",
+    "Qt",
+    "QThread",
+    "QTimer",
+    "QUrl",
+    "Signal",
+    "Slot",
+    "QAction",
+    "QColor",
+    "QDesktopServices",
+    "QDragEnterEvent",
+    "QDragMoveEvent",
+    "QDropEvent",
+    "QFont",
+    "QGuiApplication",
+    "QIcon",
+    "QPainter",
+    "QPalette",
+    "QPixmap",
+    "QAbstractItemView",
+    "QApplication",
+    "QButtonGroup",
+    "QCheckBox",
+    "QComboBox",
+    "QDialog",
+    "QDialogButtonBox",
+    "QFileDialog",
+    "QFormLayout",
+    "QFrame",
+    "QGridLayout",
+    "QGroupBox",
+    "QHBoxLayout",
+    "QHeaderView",
+    "QLabel",
+    "QLineEdit",
+    "QMainWindow",
+    "QMenu",
+    "QMessageBox",
+    "QPlainTextEdit",
+    "QProgressBar",
+    "QPushButton",
+    "QScrollArea",
+    "QSizePolicy",
+    "QSpinBox",
+    "QSplitter",
+    "QStackedWidget",
+    "QStyle",
+    "QStyledItemDelegate",
+    "QTableWidget",
+    "QTableWidgetItem",
+    "QToolButton",
+    "QVBoxLayout",
+    "QWidget",
+]

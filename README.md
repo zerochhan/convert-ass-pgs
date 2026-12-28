@@ -8,6 +8,25 @@ Includes both:
 
 ---
 
+## Why ASS2PGS Works, Why It's Fast & What It Upgrades
+
+Earlier `ass2sup` / ASS-to-PGS workflows relied on legacy Java or `.NET` tools (`BDSup2Sub`), brittle text-only converters that broke on ASS signs/vectors, or bloated raw bitmaps that struggled with cropped non-16:9 canvases. **ASS2PGS** replaces that chain with a native **C `libass` (`ass2bdnxml`) + Python/Cython `SUPer`** pipeline:
+
+### 1. Why It Works & Upgrade Over Previous `ass2sup` Iterations
+- **Zero Java / Zero `.NET` native pipeline**: Renders subtitles directly through `libass` (`ass2bdnxml`) into BDN XML + RGBA PNGs and encodes Blu-ray HDMV PGS bitmaps via `SUPer` (`piliq` + `brulegfx` + `scenaristream`), avoiding `.NET`/Java runtime dependencies and `BDSup2Sub` palette/positioning artifacts.
+- **Full styled ASS, custom fonts & `\p1+` vector graphics**: Preserves ASS styling, overrides, positioning, signs, `\p1+` Bezier vector drawings, and custom/companion-`.mkv` embedded `.ttf`/`.otf` fonts (`mkvmerge`/`mkvextract` + local `./fonts` merging).
+- **Patched cropped-canvas & renderer safety**: Includes forked `ass2bdnxml` and `SUPer` patches for arbitrary cropped resolutions (such as `1920x818` and `1920x888`, parsed directly via `WIDTHxHEIGHT` without 16:9 aspect-ratio squishing) plus `render.c` zero-opacity / negative-coordinate bounds guards.
+- **Minimal `.sup` size on styled subs & vectors (`compact` preset, default)**: `ass2pgs.py` (`preprocess_ass`) strips karaoke effect/templater layers, inline `\k`/`\kf`/`\ko` sweeps, micro-duration particle swarms (`<=0.35s` at `>=25 events/s`), and `\fad`/`\fade` transitions **while preserving styled dialogue, signs, and `\p1+` vector drawings intact**. Paired with `-z` frame downsampling, zero-dither 64-color `libimagequant` quantization (`max_colors=64`, `liq_quality=85`, `liq_dither=0`), and `SUPer` `--prefer-normal` (`-n -k`) RLE compression (`compression=65`), typical episodes stay around **~5 MB**.
+- **Full karaoke & animation support (`quality` preset — larger files expected)**: Selecting `quality` disables karaoke/fade stripping (`skip_karaoke=False`, `strip_fades=False`, `downsample_base=0`) and raises the palette budget to `max_colors=192` (`liq_quality=92`, `liq_dither=15`, `compression=80`, `extra_acq=1`) so karaoke sweeps, `\fad`/`\fade` transitions, and frame-by-frame ASS effects render faithfully. **Note:** because HDMV PGS stores raster bitmaps per frame, **karaoke and per-frame animations will significantly bloat `.sup` file size** compared to `compact`.
+
+### 2. Why It's Fast
+- **Native C rasterization & quantization**: Subtitle rendering runs in compiled C (`ass2bdnxml` / `libass`), palette quantization runs in native C (`libimagequant` via `piliq`), and PGS RLE bit-packing runs in compiled Cython (`brulegfx`).
+- **Multi-core encoding**: `SUPer` distributes epoch analysis and quantization across CPU cores via its worker pool (`-t` threads, `0 = auto`).
+- **Pre-render frame reduction**: In default `compact` mode, stripping frame-heavy karaoke templates, particle swarms, and fades *before* rasterization avoids rendering and quantizing thousands of redundant frames.
+- **Cached media & font inspection**: `ffprobe` video metadata probing and `.mkv` embedded font extraction are cached per video path across batch jobs.
+
+---
+
 ## Why Python + PySide6 (SlateFrame UI)?
 
 We chose **Python 3.12–3.14 (`>=3.12,<3.15`, 3.12 recommended) with PySide6 (Qt 6, automatic PyQt6 fallback)** instead of Rust for this GUI (and bundle standalone CLI & GUI releases with PyInstaller) because:

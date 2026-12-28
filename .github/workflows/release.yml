@@ -92,9 +92,10 @@ jobs:
           PKG_CONFIG_PATH: ${{ steps.msys2.outputs.msys2-location }}\ucrt64\lib\pkgconfig
           CC: gcc
         run: |
-          $env:PATH = "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin;$env:PATH"
-          python packaging/build_release.py --target cli --output-dir dist
-          python packaging/build_release.py --target gui --output-dir dist
+          $msysLoc = "${{ steps.msys2.outputs.msys2-location }}"
+          $env:PATH = "$env:pythonLocation;$env:pythonLocation\Scripts;$env:PATH;$msysLoc\ucrt64\bin"
+          & "$env:pythonLocation\python.exe" packaging/build_release.py --target cli --output-dir dist
+          & "$env:pythonLocation\python.exe" packaging/build_release.py --target gui --output-dir dist
 
       - name: Build standalone CLI and GUI bundles (POSIX)
         if: runner.os != 'Windows'

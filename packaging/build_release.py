@@ -148,15 +148,32 @@ def _find_ucrt64_root() -> Optional[Path]:
 def _build_env() -> dict[str, str]:
     env = os.environ.copy()
     if sys.platform == "win32":
+        py_dir = Path(sys.executable).resolve().parent
+        py_scripts = py_dir / "Scripts"
+        path_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        for p in reversed([str(py_dir), str(py_scripts)]):
+            if Path(p).is_dir():
+                path_parts = [x for x in path_parts if os.path.normcase(x) != os.path.normcase(p)]
+                path_parts.insert(0, p)
+
         ucrt_root = _find_ucrt64_root()
         if ucrt_root is not None:
             ucrt_bin = ucrt_root / "bin"
             ucrt_pc = ucrt_root / "lib" / "pkgconfig"
             if ucrt_bin.is_dir():
-                env["PATH"] = f"{ucrt_bin}{os.pathsep}{env.get('PATH', '')}"
+                ucrt_bin_str = str(ucrt_bin)
+                if not any(os.path.normcase(x) == os.path.normcase(ucrt_bin_str) for x in path_parts):
+                    path_parts.append(ucrt_bin_str)
             if ucrt_pc.is_dir():
                 existing_pc = env.get("PKG_CONFIG_PATH", "")
                 env["PKG_CONFIG_PATH"] = f"{ucrt_pc}{os.pathsep}{existing_pc}" if existing_pc else str(ucrt_pc)
+            ucrt_gcc = ucrt_bin / "gcc.exe"
+            if ucrt_gcc.is_file() and env.get("CC", "gcc") == "gcc":
+                env["CC"] = str(ucrt_gcc)
+            ucrt_pkgcfg = ucrt_bin / "pkg-config.exe"
+            if ucrt_pkgcfg.is_file():
+                env.setdefault("PKG_CONFIG", str(ucrt_pkgcfg))
+        env["PATH"] = os.pathsep.join(path_parts)
         env.setdefault("CC", "gcc")
     elif sys.platform == "darwin":
         extra = [p for p in ("/opt/homebrew/bin", "/usr/local/bin") if Path(p).is_dir()]

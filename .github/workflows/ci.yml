@@ -221,6 +221,7 @@ jobs:
 
       - name: Verify zero .NET dependency across Windows PE binaries
         if: runner.os == 'Windows'
+        shell: bash
         run: |
           python - << 'PY'
           import os
